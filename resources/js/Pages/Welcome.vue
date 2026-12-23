@@ -2,6 +2,7 @@
 import { Head } from '@inertiajs/vue3';
 import { ref, onMounted, onBeforeUnmount } from 'vue';
 import ScienceBackground from '@/Components/ScienceBackground.vue';
+import { csfTheme, saveCsfTheme } from '@/csfTheme';
 
 defineProps({
     canLogin: Boolean,
@@ -9,6 +10,13 @@ defineProps({
     laravelVersion: String,
     phpVersion: String,
 });
+
+// Light / dark, the same choice as on the survey pages.
+const theme = ref(csfTheme());
+function toggleTheme() {
+    theme.value = theme.value === 'dark' ? 'light' : 'dark';
+    saveCsfTheme(theme.value);
+}
 
 // Nav gains a solid backdrop once the hero scrolls away.
 const scrolled = ref(false);
@@ -23,9 +31,9 @@ onBeforeUnmount(() => window.removeEventListener('scroll', onScroll));
 <template>
     <Head title="DOST Customer Relation Management System" />
 
-    <div class="landing">
+    <div class="landing" :class="{ light: theme === 'light' }">
         <!-- Shared 3D scene (canvas + fallback + veil) -->
-        <ScienceBackground />
+        <ScienceBackground :key="theme" :light="theme === 'light'" />
 
         <!-- Navbar -->
         <nav class="nav" :class="{ 'is-scrolled': scrolled }">
@@ -33,7 +41,18 @@ onBeforeUnmount(() => window.removeEventListener('scroll', onScroll));
                 <img src="/images/dost-logo.png" alt="DOST Logo" class="nav-logo" />
                 <span class="nav-title">Department of Science and Technology</span>
             </a>
-            <a href="/services/csf/regions" class="btn btn-ghost">Get Started</a>
+            <div class="nav-actions">
+                <button
+                    type="button"
+                    class="theme-toggle"
+                    :aria-label="theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'"
+                    :title="theme === 'dark' ? 'Light mode' : 'Dark mode'"
+                    @click="toggleTheme"
+                >
+                    <i :class="theme === 'dark' ? 'ri-sun-line' : 'ri-moon-line'"></i>
+                </button>
+                <a href="/services/csf/regions" class="btn btn-ghost">Get Started</a>
+            </div>
         </nav>
 
         <!-- Hero -->
@@ -94,8 +113,10 @@ onBeforeUnmount(() => window.removeEventListener('scroll', onScroll));
                 <article class="card">
                     <div class="card-icon">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                            <rect x="4" y="4" width="16" height="16" rx="2" />
-                            <path stroke-linecap="round" d="M8 4v4M16 4v4M4 10h16" />
+                            <rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1.2" />
+                            <rect x="14" y="3.5" width="6.5" height="6.5" rx="1.2" />
+                            <rect x="3.5" y="14" width="6.5" height="6.5" rx="1.2" />
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M14 14h2.5v2.5M20.5 14v2.5M14 20.5h2.5M20.5 20.5h-.01" />
                         </svg>
                     </div>
                     <h3>QR-based collection</h3>
@@ -104,7 +125,7 @@ onBeforeUnmount(() => window.removeEventListener('scroll', onScroll));
                 <article class="card">
                     <div class="card-icon">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7l8-4z" />
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7l8-4zM8.8 12.2l2.2 2.2 4.2-4.4" />
                         </svg>
                     </div>
                     <h3>Privacy first</h3>
@@ -113,6 +134,10 @@ onBeforeUnmount(() => window.removeEventListener('scroll', onScroll));
             </div>
 
             <div class="section-cta">
+                <div>
+                    <h3>Received a service from DOST?</h3>
+                    <p>Tell us how it went. Your feedback helps us improve.</p>
+                </div>
                 <a href="/services/csf/regions" class="btn btn-primary">Begin a survey</a>
             </div>
         </section>
@@ -171,6 +196,27 @@ onBeforeUnmount(() => window.removeEventListener('scroll', onScroll));
     font-size: 1.05rem;
     letter-spacing: 0.2px;
 }
+
+.nav-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.theme-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    border: 1px solid rgba(231, 236, 255, 0.3);
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.05);
+    color: #fde68a;
+    font-size: 1.15rem;
+    transition: background 0.25s ease;
+}
+.theme-toggle:hover { background: rgba(255, 255, 255, 0.12); }
+.theme-toggle:focus-visible { outline: 3px solid #38bdf8; outline-offset: 2px; }
 
 /* Buttons */
 .btn {
@@ -251,6 +297,11 @@ onBeforeUnmount(() => window.removeEventListener('scroll', onScroll));
     -webkit-background-clip: text;
     background-clip: text;
     -webkit-text-fill-color: transparent;
+    /* the shadow would show through the clear letters */
+    text-shadow: none;
+    /* room for the tails of "g" and "y", which the background is cut to */
+    padding-bottom: 0.16em;
+    margin-bottom: -0.16em;
 }
 .hero-sub {
     font-size: clamp(1.02rem, 2.2vw, 1.28rem);
@@ -299,9 +350,8 @@ onBeforeUnmount(() => window.removeEventListener('scroll', onScroll));
 .section {
     position: relative;
     z-index: 10;
-    max-width: 1120px;
-    margin: 0 auto;
-    padding: 100px 24px;
+    /* full width, so its background has no edges; the content stays within 1120px */
+    padding: 100px max(24px, calc(50% - 560px));
     background: linear-gradient(180deg, transparent, rgba(7, 11, 30, 0.6) 12%, rgba(7, 11, 30, 0.85));
 }
 .section-head { text-align: center; max-width: 640px; margin: 0 auto 56px; }
@@ -326,10 +376,14 @@ onBeforeUnmount(() => window.removeEventListener('scroll', onScroll));
     gap: 22px;
 }
 .card {
+    position: relative;
+    overflow: hidden;
     padding: 32px 28px;
+    /* Bootstrap's .card has a dark text colour of its own */
+    color: inherit;
     border-radius: 20px;
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(255, 255, 255, 0.09);
+    background: rgba(148, 178, 255, 0.07);
+    border: 1px solid rgba(148, 178, 255, 0.18);
     backdrop-filter: blur(10px);
     transition: transform 0.3s ease, border-color 0.3s ease, background 0.3s ease;
 }
@@ -338,6 +392,18 @@ onBeforeUnmount(() => window.removeEventListener('scroll', onScroll));
     border-color: rgba(125, 211, 252, 0.5);
     background: rgba(56, 189, 248, 0.07);
 }
+/* a line of colour along the top on hover */
+.card::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    height: 3px;
+    background: linear-gradient(90deg, #67e8f9, #38bdf8, #818cf8);
+    transform: scaleX(0);
+    transform-origin: left;
+    transition: transform 0.35s ease;
+}
+.card:hover::before { transform: scaleX(1); }
 .card-icon {
     width: 52px;
     height: 52px;
@@ -351,9 +417,22 @@ onBeforeUnmount(() => window.removeEventListener('scroll', onScroll));
 }
 .card-icon svg { width: 26px; height: 26px; }
 .card h3 { font-size: 1.25rem; font-weight: 700; margin: 0 0 10px; }
-.card p { color: #a9b4d9; line-height: 1.55; margin: 0; font-size: 0.98rem; }
+.card p { color: #b7c2e8; line-height: 1.55; margin: 0; font-size: 0.98rem; }
 
-.section-cta { text-align: center; margin-top: 52px; }
+.section-cta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    margin-top: 28px;
+    padding: 28px 32px;
+    border: 1px solid rgba(125, 211, 252, 0.28);
+    border-radius: 20px;
+    background: linear-gradient(120deg, rgba(56, 189, 248, 0.14), rgba(129, 140, 248, 0.14));
+}
+.section-cta h3 { margin: 0 0 6px; font-size: 1.3rem; font-weight: 700; }
+.section-cta p { margin: 0; color: #c6d0ee; }
 
 /* Footer */
 .footer {
@@ -367,6 +446,51 @@ onBeforeUnmount(() => window.removeEventListener('scroll', onScroll));
 .footer-logo { height: 48px; width: 48px; object-fit: contain; margin-bottom: 14px; }
 .footer p { margin: 0 0 6px; font-weight: 600; color: #d7deff; }
 .footer-note { font-size: 0.85rem; color: #7d88b0; }
+
+/* Light theme: the ground and colours of the survey pages' light theme */
+.landing.light {
+    color: #10214a;
+    background:
+        radial-gradient(60% 50% at 15% 10%, rgba(56, 189, 248, 0.2), transparent 70%),
+        radial-gradient(50% 45% at 88% 20%, rgba(99, 102, 241, 0.16), transparent 70%),
+        linear-gradient(180deg, #f8fbff 0%, #eef4fc 100%);
+}
+.light .nav.is-scrolled {
+    background: rgba(255, 255, 255, 0.85);
+    box-shadow: 0 6px 24px rgba(13, 47, 84, 0.1);
+}
+.light .nav-brand { color: #10214a; }
+.light .theme-toggle { border-color: #cbd7ea; background: #fff; color: #4338ca; }
+.light .theme-toggle:hover { background: #f1f6fc; }
+.light .btn-ghost,
+.light .btn-outline { color: #24405f; border-color: #b9c9df; background: rgba(255, 255, 255, 0.85); }
+.light .btn-ghost:hover,
+.light .btn-outline:hover { border-color: #8fa8c8; background: #fff; }
+.light .btn-primary {
+    color: #fff;
+    background: linear-gradient(135deg, #0e7490 0%, #0369a1 45%, #4338ca 100%);
+    box-shadow: 0 10px 26px rgba(3, 105, 161, 0.28);
+}
+.light .btn-primary:hover { box-shadow: 0 16px 36px rgba(3, 105, 161, 0.36); }
+.light .hero-kicker { color: #1d5a94; border-color: rgba(34, 102, 168, 0.35); background: rgba(255, 255, 255, 0.75); }
+.light .hero-title { text-shadow: none; }
+.light .hero-title .gradient { background-image: linear-gradient(120deg, #0e7490 0%, #0369a1 45%, #4338ca 90%); }
+/* a soft halo keeps the text clear of the moving lines behind it */
+.light .hero-sub { color: #38506b; text-shadow: 0 0 12px #f4f8fe, 0 0 4px #f4f8fe; }
+.light .mouse { border-color: rgba(16, 33, 74, 0.45); }
+.light .wheel { background: #0369a1; }
+.light .section { background: linear-gradient(180deg, transparent, rgba(255, 255, 255, 0.6) 12%, rgba(255, 255, 255, 0.85)); }
+.light .section-kicker { color: #1d5a94; }
+.light .section-head p,
+.light .card p,
+.light .section-cta p { color: #4a607a; }
+.light .card { background: #fff; border-color: #dbe6f3; box-shadow: 0 8px 24px rgba(13, 47, 84, 0.07); }
+.light .card:hover { border-color: #7fb4dc; background: #fbfdff; }
+.light .section-cta { border-color: #bcd6ec; background: linear-gradient(120deg, #e3f3fc, #e9eafd); }
+.light .card-icon { color: #fff; background: linear-gradient(135deg, #0e7490, #4338ca); }
+.light .footer { background: rgba(255, 255, 255, 0.92); border-top-color: #dbe6f3; }
+.light .footer p { color: #24405f; }
+.light .footer-note { color: #5b7088; }
 
 /* Animations */
 @keyframes rise {
@@ -386,6 +510,7 @@ onBeforeUnmount(() => window.removeEventListener('scroll', onScroll));
 @media (prefers-reduced-motion: reduce) {
     .hero-inner { animation: none; }
     .wheel { animation: none; }
+    .card::before { transition: none; }
     .btn:hover, .card:hover { transform: none; }
 }
 </style>

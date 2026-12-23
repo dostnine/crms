@@ -6,7 +6,7 @@ import * as THREE from 'three';
 // fetch it (and three.js with it) only once its page is up; imported here the
 // usual way, three.js keeps only the parts the scene uses.
 //
-// startScene(canvas, { reducedMotion }) draws on the canvas and returns
+// startScene(canvas, { reducedMotion, light }) draws on the canvas and returns
 // { resize, point(x, y), dispose }.
 
 // A soft round sprite so every particle reads as a glowing dot rather than a hard square.
@@ -35,13 +35,28 @@ const PALETTE = [
     new THREE.Color('#fbbf24'), // amber accent (rare)
 ];
 
-function pickColor() {
-    const r = Math.random();
-    if (r > 0.94) return PALETTE[4];
-    return PALETTE[Math.floor(Math.random() * 4)];
-}
+// Deeper shades of the same, to show on a light page.
+const LIGHT_PALETTE = [
+    new THREE.Color('#0284c7'),
+    new THREE.Color('#4f46e5'),
+    new THREE.Color('#0891b2'),
+    new THREE.Color('#6366f1'),
+    new THREE.Color('#d97706'),
+];
 
-export function startScene(el, { reducedMotion = false } = {}) {
+export function startScene(el, { reducedMotion = false, light = false } = {}) {
+    // Added light glows on a dark page but vanishes on a light one, where the
+    // colours are painted normally and fade towards white instead of black.
+    const blending = light ? THREE.NormalBlending : THREE.AdditiveBlending;
+    const palette = light ? LIGHT_PALETTE : PALETTE;
+    const fade = light ? (c, t) => 1 - (1 - c) * t : (c, t) => c * t;
+
+    function pickColor() {
+        const r = Math.random();
+        if (r > 0.94) return palette[4];
+        return palette[Math.floor(Math.random() * 4)];
+    }
+
     let renderer, scene, camera, animationId;
     const disposables = [];
     const clock = new THREE.Clock();
@@ -84,7 +99,7 @@ export function startScene(el, { reducedMotion = false } = {}) {
             vertexColors: true,
             transparent: true,
             depthWrite: false,
-            blending: THREE.AdditiveBlending,
+            blending,
             sizeAttenuation: true,
         });
         const nodes = new THREE.Points(nodeGeo, nodeMat);
@@ -101,7 +116,7 @@ export function startScene(el, { reducedMotion = false } = {}) {
             transparent: true,
             opacity: 0.35,
             depthWrite: false,
-            blending: THREE.AdditiveBlending,
+            blending,
         });
         const links = new THREE.LineSegments(linkGeo, linkMat);
         group.add(links);
@@ -158,12 +173,12 @@ export function startScene(el, { reducedMotion = false } = {}) {
                     lp[o + 5] = positions[jx + 2];
 
                     const t = 1 - Math.sqrt(distSq) / linkDistance;
-                    lc[o] = colors[ix] * t;
-                    lc[o + 1] = colors[ix + 1] * t;
-                    lc[o + 2] = colors[ix + 2] * t;
-                    lc[o + 3] = colors[jx] * t;
-                    lc[o + 4] = colors[jx + 1] * t;
-                    lc[o + 5] = colors[jx + 2] * t;
+                    lc[o] = fade(colors[ix], t);
+                    lc[o + 1] = fade(colors[ix + 1], t);
+                    lc[o + 2] = fade(colors[ix + 2], t);
+                    lc[o + 3] = fade(colors[jx], t);
+                    lc[o + 4] = fade(colors[jx + 1], t);
+                    lc[o + 5] = fade(colors[jx + 2], t);
                     seg++;
                 }
             }
@@ -183,9 +198,9 @@ export function startScene(el, { reducedMotion = false } = {}) {
             positions[i * 3 + 2] = (Math.random() - 0.5) * 220 - 40;
             const c = pickColor();
             const dim = 0.4 + Math.random() * 0.4;
-            colors[i * 3] = c.r * dim;
-            colors[i * 3 + 1] = c.g * dim;
-            colors[i * 3 + 2] = c.b * dim;
+            colors[i * 3] = fade(c.r, dim);
+            colors[i * 3 + 1] = fade(c.g, dim);
+            colors[i * 3 + 2] = fade(c.b, dim);
         }
         const geo = new THREE.BufferGeometry();
         geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
@@ -197,7 +212,7 @@ export function startScene(el, { reducedMotion = false } = {}) {
             transparent: true,
             opacity: 0.8,
             depthWrite: false,
-            blending: THREE.AdditiveBlending,
+            blending,
             sizeAttenuation: true,
         });
         disposables.push(geo, mat);
@@ -211,10 +226,10 @@ export function startScene(el, { reducedMotion = false } = {}) {
         const geo = new THREE.IcosahedronGeometry(6, 1);
         const wire = new THREE.WireframeGeometry(geo);
         const mat = new THREE.LineBasicMaterial({
-            color: new THREE.Color('#7dd3fc'),
+            color: new THREE.Color(light ? '#0284c7' : '#7dd3fc'),
             transparent: true,
-            opacity: 0.55,
-            blending: THREE.AdditiveBlending,
+            opacity: light ? 0.22 : 0.55,
+            blending,
             depthWrite: false,
         });
         const lines = new THREE.LineSegments(wire, mat);
@@ -222,10 +237,10 @@ export function startScene(el, { reducedMotion = false } = {}) {
 
         const innerGeo = new THREE.IcosahedronGeometry(3.4, 0);
         const innerMat = new THREE.MeshBasicMaterial({
-            color: new THREE.Color('#1e3a8a'),
+            color: new THREE.Color(light ? '#7dd3fc' : '#1e3a8a'),
             transparent: true,
-            opacity: 0.35,
-            blending: THREE.AdditiveBlending,
+            opacity: light ? 0.14 : 0.35,
+            blending,
             depthWrite: false,
         });
         const innerMesh = new THREE.Mesh(innerGeo, innerMat);
@@ -255,7 +270,7 @@ export function startScene(el, { reducedMotion = false } = {}) {
             core.lines.rotation.x += dt * 0.08;
             const pulse = 1 + Math.sin(t * 1.6) * 0.06;
             core.innerMesh.scale.setScalar(pulse);
-            core.innerMesh.material.opacity = 0.28 + (Math.sin(t * 1.6) + 1) * 0.12;
+            core.innerMesh.material.opacity = (0.28 + (Math.sin(t * 1.6) + 1) * 0.12) * (light ? 0.4 : 1);
         }
 
         pointer.x += (pointer.tx - pointer.x) * 0.04;
@@ -272,7 +287,7 @@ export function startScene(el, { reducedMotion = false } = {}) {
     const height = el.clientHeight;
 
     scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2('#070b1e', 0.011);
+    scene.fog = new THREE.FogExp2(light ? '#f1f6fc' : '#070b1e', 0.011);
 
     camera = new THREE.PerspectiveCamera(60, width / height, 0.1, 400);
     camera.position.set(0, 0, 62);

@@ -12,6 +12,11 @@ import { ref, onMounted, onBeforeUnmount } from 'vue';
 // once the page is up and the browser has a moment, and the scene fades in
 // when it is ready, instead of the page waiting for it.
 
+// `light` is read once: to change it, give the component a new key.
+const props = defineProps({
+    light: { type: Boolean, default: false },
+});
+
 const canvasEl = ref(null);
 const hasWebGL = ref(true);
 const ready = ref(false);
@@ -68,7 +73,7 @@ onMounted(async () => {
     }
     // the page may have been left while it came
     if (gone || !canvasEl.value) return;
-    sceneNow = scenes.startScene(canvasEl.value, { reducedMotion: prefersReducedMotion });
+    sceneNow = scenes.startScene(canvasEl.value, { reducedMotion: prefersReducedMotion, light: props.light });
     ready.value = true;
     resizeObserver = new ResizeObserver(onResize);
     resizeObserver.observe(canvasEl.value);
@@ -87,7 +92,7 @@ onBeforeUnmount(() => {
 <template>
     <canvas ref="canvasEl" class="scene-canvas" :class="{ 'is-hidden': !hasWebGL, 'is-ready': ready }"></canvas>
     <div class="scene-fallback" :class="{ 'is-visible': !hasWebGL }"></div>
-    <div class="scene-veil"></div>
+    <div v-if="!light" class="scene-veil"></div>
 </template>
 
 <style scoped>

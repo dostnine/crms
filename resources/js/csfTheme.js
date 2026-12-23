@@ -10,3 +10,11 @@ export function csfTheme() {
         return 'dark';
     }
 }
+
+export function saveCsfTheme(theme) {
+    try {
+        localStorage.setItem('csf-theme', theme);
+    } catch (e) {
+        /* storage blocked: the choice lasts for this page only */
+    }
+}
