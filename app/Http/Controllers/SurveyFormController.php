@@ -36,6 +36,7 @@ use App\Http\Resources\SubUnitType as SubUnitTypeResource;
 use App\Http\Resources\ShowDateCSFForm as ShowDateCSFFormResource;
 
 use App\Models\CustomerSignature;
+use App\Support\FeedbackType;
 
 use BaconQrCode\Writer;
 use BaconQrCode\Renderer\ImageRenderer;
@@ -44,8 +45,24 @@ use BaconQrCode\Renderer\RendererStyle\RendererStyle;
 
 class SurveyFormController extends Controller
 {
+    // An old link or QR code may still lead to a unit that was deleted: the
+    // client is sent to choose from the current units of that service.
+    private function leaveDeletedUnit(Request $request)
+    {
+        $unit = Unit::onlyTrashed()->find($request->unit_id);
+
+        return $unit ? redirect()->route('service_units_index', [
+            'region_id' => $request->region_id,
+            'service_id' => $unit->services_id,
+        ]) : null;
+    }
+
     public function index(Request $request)
     {
+        if ($redirect = $this->leaveDeletedUnit($request)) {
+            return $redirect;
+        }
+
         // get the data if the date will be displayed or not
         $date_display = ShowDateCsfForm::all();
 
@@ -203,13 +220,17 @@ class SurveyFormController extends Controller
     }
 
     public function saveComment($request, $customer){
+         // What the client says it is. A form opened before this was asked sends
+         // only the old is_complaint: that comment is left for an admin to sort.
+         $type = $request->feedback_type;
          $comment = CustomerComment::create(
             [
                 'created_at' => $request->date,
                 'updated_at' => $request->date,
                 'customer_id' => $customer->id,
                 'comment' =>  $request->comment,
-                'is_complaint' =>  $request->is_complaint,
+                'is_complaint' => $type ? $type === FeedbackType::COMPLAINT : $request->boolean('is_complaint'),
+                'feedback_type' => $type,
             ]
          );
         return $comment;
@@ -240,10 +261,18 @@ class SurveyFormController extends Controller
    }
 
 
+   // The region every survey is for, by its code in the regions table.
+   private const DEFAULT_REGION = 'IX';
+
+   private function defaultRegion()
+   {
+        return Region::where('code', self::DEFAULT_REGION)->firstOrFail();
+   }
+
+   // The survey's first address. No region is asked for: it goes straight to
+   // the services of the default one.
    public function regions_index(Request $request){
-        $regions = Region::all();
-        return Inertia::render('Region')
-                      ->with('regions', $regions );
+        return redirect()->route('services_index', ['region_id' => $this->defaultRegion()->id]);
    }
 
    public function services_index(Request $request){
@@ -274,6 +303,10 @@ class SurveyFormController extends Controller
     }
 
     public function getUnitSubunits(Request $request){
+        if ($redirect = $this->leaveDeletedUnit($request)) {
+            return $redirect;
+        }
+
         $sub_units = SubUnit::where('unit_id', $request->unit_id)->get();
         //selected region
         $region = Region::where('id',$request->region_id)->first();
@@ -402,20 +435,22 @@ class SurveyFormController extends Controller
     }
 
     /**
-     * The regions, and where the survey starts for each: the Citizen's
-     * Charter book (public/charter) fills the dropdown of its "Feedback" form
-     * from this. A region leads to the survey's own Services page for it
+     * Where the survey starts: the "Feedback" form of the Citizen's Charter
+     * book (public/charter) reads this. Only the default region is given, so
+     * the book asks for none. It leads to the survey's own Services page
      * (services_index above), which goes on to ask for the service and the
      * unit as it does for a survey started from the landing page.
      */
     public function options()
     {
+        $region = $this->defaultRegion();
+
         return response()->json([
             'label' => 'Region',
-            'options' => Region::all()->map(fn ($region) => [
+            'options' => [[
                 'name' => $region->name,
                 'url' => '/services/csf/services?region_id=' . $region->id,
-            ])->values(),
+            ]],
         ]);
     }
 

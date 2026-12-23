@@ -522,12 +522,12 @@
                             </tr>
                             <tr v-else-if="isAdminSupportUnit(unit)">
                                 <td class="pl-5">{{ unit.unit_name }}</td>
-                                <td class="text-center">-</td>
-                                <td class="text-center">-</td>
-                                <td class="text-center">-</td>
-                                <td class="text-center">-</td>
-                                <td class="text-center">-</td>
-                                <td class="text-center">-</td>
+                                <td></td>
+                                <td></td>
+                                <td></td>
+                                <td></td>
+                                <td></td>
+                                <td></td>
                             </tr>
                             <!-- Display unit-level PSTOs under each unit (Region IX filtered) - shown as bullet/nested -->
                             <template v-if="!isAdminSupportUnit(unit) && getUnitPstosWithData(service.id, unit.id).length > 0">

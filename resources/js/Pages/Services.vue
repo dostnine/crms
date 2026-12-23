@@ -20,7 +20,6 @@ const iconFor = (i) => serviceIcons[i % serviceIcons.length];
 // Light or dark, as the CSF form remembers it.
 const theme = csfTheme();
 
-const goBack = () => window.history.back();
 </script>
 
 <template>
@@ -37,17 +36,17 @@ const goBack = () => window.history.back();
                     DOST <span v-if="region">{{ region.code }}</span> Customer Relation Management System
                 </span>
             </a>
-            <button class="btn-ghost" @click="goBack">
-                <i class="ri-arrow-left-line me-1"></i> Regions
-            </button>
+            <a href="/" class="btn-ghost">
+                <i class="ri-arrow-left-line me-1"></i> Home
+            </a>
         </nav>
 
         <main class="rmain">
             <header class="rhero">
                 <span class="rhero-kicker">
-                    <span v-if="region">{{ region.region_name || region.short_name }} · </span>Step 2 of 3
+                    <span v-if="region">{{ region.region_name || region.short_name }} · </span>Step 1 of 2
                 </span>
-                <h1 class="rhero-title">Choose a <span class="gradient">Service</span></h1>
+                <h1 class="rhero-title">Choose a <span class="gradient">Service Unit</span></h1>
                 <p class="rhero-sub">Select a service to view its available service units.</p>
                 <span class="rhero-count">{{ services?.length || 0 }} services available</span>
             </header>
@@ -104,6 +103,7 @@ const goBack = () => window.history.back();
     background: rgba(255, 255, 255, 0.05);
     color: #e7ecff;
     border-radius: 999px;
+    text-decoration: none;
     padding: 8px 18px;
     font-size: 0.9rem;
     font-weight: 600;

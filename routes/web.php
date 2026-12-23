@@ -9,6 +9,7 @@ use App\Http\Controllers\PstoController;
 use App\Http\Controllers\RegionController;
 use App\Http\Controllers\AssignatoreesController;
 use App\Http\Controllers\CharterPostController;
+use App\Http\Controllers\FeedbackReviewController;
 use App\Http\Controllers\ShowDateCSFFormController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\DashboardController;
@@ -87,6 +88,8 @@ Route::middleware([
         Route::post('/pstos/add', [PstoController::class, 'store']);
         Route::post('/pstos/update', [PstoController::class, 'update']);
         Route::post('/pstos/delete', [PstoController::class, 'destroy']);
+        Route::post('/services/unit/delete', [ServiceUnitController::class, 'destroyUnit']);
+        Route::post('/services/unit/restore', [ServiceUnitController::class, 'restoreUnit']);
         Route::get('/unit-pstos', [UnitPstoController::class, 'index'])->name('unitPstos');
         Route::get('/sub-unit-pstos', [SubUnitPstoController::class, 'index'])->name('subunitPstos');
         Route::post('/unit-pstos/assign', [UnitPstoController::class, 'assignUnitPSTOs']);
@@ -101,6 +104,8 @@ Route::middleware([
         Route::post('/charter-posts/add', [CharterPostController::class, 'store']);
         Route::post('/charter-posts/update', [CharterPostController::class, 'update']);
         Route::post('/charter-posts/delete', [CharterPostController::class, 'destroy']);
+        Route::get('/feedback-review', [FeedbackReviewController::class, 'index'])->name('feedbackReview');
+        Route::post('/feedback-review/update', [FeedbackReviewController::class, 'update']);
     });
 
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
@@ -119,7 +124,8 @@ Route::middleware([
     Route::get('/service_unit/unit-psto', [ServiceUnitController::class , 'unit_psto_index'])->name('unit_psto');
     Route::get('/service_unit/sub-unit-psto', [ServiceUnitController::class , 'sub_unit_psto_index'])->name('sub_unit_psto');
     Route::get('/csi', [ReportController::class , 'index']);
-    Route::get('/csi/view', [ReportController::class , 'view']);
+    // The survey link is a modal on Service Units now; old bookmarks go there.
+    Route::redirect('/csi/view', '/service_units');
     Route::get('/csi/all-units', [ReportController::class , 'all_units']);
    
     Route::get('/csi/generate/all-units/monthly', [ReportController::class, 'generateAllUnitReports']);
@@ -133,6 +139,7 @@ Route::middleware([
     Route::match(['get', 'post'], '/csi/print/year', [ReportController::class, 'printCSIByYear'])->name('csi_print_year');
     Route::match(['get', 'post'], '/csi/print/month', [ReportController::class, 'printCSIByMonth'])->name('csi_print_month');
     Route::match(['get', 'post'], '/csi/print/all-units', [ReportController::class, 'printAllUnits'])->name('csi_print_all_units');
+    Route::get('/csi/export/all-units', [ReportController::class, 'exportAllUnits'])->name('csi_export_all_units');
 
 
 

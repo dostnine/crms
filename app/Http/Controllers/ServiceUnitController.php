@@ -29,6 +29,9 @@ class ServiceUnitController extends Controller
 
         return Inertia::render('Libraries/Service-Units/Index')
             ->with('service_units', $data)
+            ->with('deleted_units', $user->account_type === 'admin'
+                ? Unit::onlyTrashed()->orderBy('unit_name')->get(['id', 'services_id', 'unit_name', 'deleted_at'])
+                : [])
             ->with('user',  $user);
     }
 
@@ -103,6 +106,21 @@ class ServiceUnitController extends Controller
     }
 
 
+
+    // Only hides the unit: its feedback stays, and restoreUnit() brings it back.
+    public function destroyUnit(Request $request)
+    {
+        Unit::findOrFail($request->id)->delete();
+
+        return redirect()->back();
+    }
+
+    public function restoreUnit(Request $request)
+    {
+        Unit::onlyTrashed()->findOrFail($request->id)->restore();
+
+        return redirect()->back();
+    }
 
     public function unit_index(Request $request)
     {

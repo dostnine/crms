@@ -12,6 +12,7 @@ class  CustomerComment extends Model
         'customer_id',
         'comment',
         'is_complaint',
+        'feedback_type',
         'created_at',
         'updated_at',
     ];

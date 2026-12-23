@@ -16,7 +16,8 @@ class PSTO extends JsonResource
     {
         return [
             'id' => $this->id,
-            'psto_name' => $this->psto_name,    
+            'psto_name' => $this->psto_name,
+            'region_id' => $this->region_id,
         ];
     }
 }

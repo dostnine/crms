@@ -578,12 +578,8 @@ $pieColors = ['#2e7d32', '#8bc34a', '#9e9e9e', '#f57c00', '#c62828'];
     // filter, which also puts complaints ahead of comments.
     [$printComplaints, $printComments] = \App\Support\FeedbackFilter::split($comments ?? []);
     $sortedComments = array_merge($printComplaints, $printComments);
-    $submittedTotal = ($total_comments ?? 0) + ($total_complaints ?? 0);
-    $omittedNote = $submittedTotal > count($sortedComments)
-        ? ' &mdash; of ' . $submittedTotal . ' submitted'
-        : '';
 @endphp
-<div class="bg-header" style="margin-top:10px;">COMMENTS/COMPLAINTS ({{ count($printComments) }} comments, {{ count($printComplaints) }} complaints{!! $omittedNote !!})</div>
+<div class="bg-header" style="margin-top:10px;">COMMENTS/COMPLAINTS ({{ count($printComments) }} comments, {{ count($printComplaints) }} complaints)</div>
 <div class="bottom-box" style="margin-top:4px;">
     @forelse($sortedComments as $i => $comment)
         <div class="comment-item">

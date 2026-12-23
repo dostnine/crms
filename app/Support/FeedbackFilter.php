@@ -101,6 +101,18 @@ class FeedbackFilter
     }
 
     /**
+     * The comments of a report about one unit: meaningful ones only, so the
+     * totals on screen and the printed list count the same entries.
+     */
+    public static function unitRows($comments)
+    {
+        return $comments
+            ->filter(fn ($c) => self::isMeaningful($c->comment))
+            ->map(fn ($c) => ['text' => $c->comment, 'is_complaint' => (bool) $c->is_complaint])
+            ->values();
+    }
+
+    /**
      * Cleaned rows split into complaints first, then comments -- the order the
      * reports print them in.
      *

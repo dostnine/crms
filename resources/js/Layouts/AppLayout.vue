@@ -12,6 +12,13 @@ defineProps({
     auth: Object,
 });
 
+// The desktop side menu is open unless the user closed it; the choice is kept in
+// this browser. Closed, it is a narrow rail that opens while hovered.
+const SIDEBAR_KEY = 'crms-sidebar-closed';
+const readClosed = () => {
+    try { return localStorage.getItem(SIDEBAR_KEY) === '1'; } catch { return false; }
+};
+const sidebarPinned = ref(!readClosed());
 const sidebarHovered = ref(false);
 
 // Profile avatar: fall back to initials when there is no photo, or when the
@@ -47,8 +54,17 @@ onMounted(() => {
 });
 onBeforeUnmount(() => mq && mq.removeEventListener('change', applyMq));
 
-// On mobile the drawer is always full-width when open; on desktop it expands on hover.
-const expanded = computed(() => (isMobile.value ? true : sidebarHovered.value));
+// On mobile the drawer is always full-width when open.
+const expanded = computed(() => isMobile.value || sidebarPinned.value || sidebarHovered.value);
+
+const toggleMenu = () => {
+    if (isMobile.value) {
+        mobileOpen.value = !mobileOpen.value;
+        return;
+    }
+    sidebarPinned.value = !sidebarPinned.value;
+    try { localStorage.setItem(SIDEBAR_KEY, sidebarPinned.value ? '0' : '1'); } catch { /* storage blocked: applies to this page only */ }
+};
 
 const sidebarStyle = computed(() => ({
     position: 'fixed',
@@ -70,8 +86,10 @@ const topbarStyle = computed(() => ({
 }));
 
 const contentStyle = computed(() => ({
-    marginLeft: isMobile.value ? '0' : sidebarHovered.value ? '250px' : '70px',
+    marginLeft: isMobile.value ? '0' : expanded.value ? '250px' : '70px',
     marginTop: '60px',
+    // Let wide content shrink to the space beside the menu.
+    minWidth: 0,
     transition: 'margin-left 0.3s ease',
     minHeight: 'calc(100vh - 60px)',
     position: 'relative',
@@ -100,7 +118,7 @@ const logout = () => {
             <!-- Mobile drawer backdrop -->
             <div v-if="isMobile && mobileOpen" class="sidebar-backdrop" @click="mobileOpen = false"></div>
 
-            <!-- Sidebar: hover-rail on desktop, off-canvas drawer on mobile -->
+            <!-- Sidebar: open or hover-rail on desktop, off-canvas drawer on mobile -->
             <nav
                 id="sidebar"
                 :class="{'sidebar-expanded': expanded}"
@@ -116,19 +134,19 @@ const logout = () => {
                 </div>
                 <ul class="components">
                     <li>
-                        <NavLink href="/dashboard" active="/dashboard" :class="{'active': $page.url === '/dashboard'}" data-title="Dashboard" @click="closeOnMobile">
+                        <NavLink href="/dashboard" :active="$page.url.startsWith('/dashboard')" :class="{'active': $page.url.startsWith('/dashboard')}" data-title="Dashboard" @click="closeOnMobile">
                             <Icon name="dashboard" class="icon" />
                             <span v-if="expanded" class="nav-text">Dashboard</span>
                         </NavLink>
                     </li>
                     <li>
-                        <NavLink href="/service_units" active="/service_units" :class="{'active': $page.url.startsWith('/service_units')}" data-title="Service Units" @click="closeOnMobile">
+                        <NavLink href="/service_units" :active="$page.url.startsWith('/service_units')" :class="{'active': $page.url.startsWith('/service_units')}" data-title="Service Units" @click="closeOnMobile">
                             <Icon name="office" class="icon" />
                             <span v-if="expanded" class="nav-text">Service Units</span>
                         </NavLink>
                     </li>
                     <li>
-                        <NavLink href="/libraries" active="/libraries" :class="{'active': $page.url.startsWith('/libraries')}" data-title="Libraries" @click="closeOnMobile">
+                        <NavLink href="/libraries" :active="$page.url.startsWith('/libraries')" :class="{'active': $page.url.startsWith('/libraries')}" data-title="Libraries" @click="closeOnMobile">
                             <Icon name="users" class="icon" />
                             <span v-if="expanded" class="nav-text">Libraries</span>
                         </NavLink>
@@ -142,13 +160,14 @@ const logout = () => {
                 :style="topbarStyle"
             >
                 <div class="container-fluid d-flex align-items-center">
-                    <!-- Hamburger (mobile only) -->
+                    <!-- Opens and closes the side menu -->
                     <button
-                        v-if="isMobile"
                         class="btn hamburger-btn"
                         type="button"
                         aria-label="Toggle navigation"
-                        @click="mobileOpen = !mobileOpen"
+                        aria-controls="sidebar"
+                        :aria-expanded="isMobile ? mobileOpen : sidebarPinned"
+                        @click="toggleMenu"
                     >
                         <Icon name="menu" class="hamburger-icon" />
                     </button>
@@ -197,8 +216,8 @@ const logout = () => {
             <div class="flex-grow-1 bg-light" :style="contentStyle">
 
                 <!-- Page Heading -->
-                <header v-if="$slots.header" class="bg-white shadow">
-                    <div class="max-w-7xl mx-auto py-6 px-4 sm:px-6 lg:px-8">
+                <header v-if="$slots.header" class="bg-white border-bottom">
+                    <div class="px-3 px-md-4 py-3">
                         <slot name="header" />
                     </div>
                 </header>

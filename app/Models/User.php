@@ -70,7 +70,8 @@ class User extends Authenticatable
     }
 
     public function unit(){
-        return $this->belongsTo(Unit::class, 'unit_id');
+        // an account keeps its unit even when that unit is deleted
+        return $this->belongsTo(Unit::class, 'unit_id')->withTrashed();
     }
 
     public function psto(){

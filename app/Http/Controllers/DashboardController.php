@@ -9,6 +9,7 @@ use App\Models\Region;
 use App\Models\Services;
 use App\Models\Unit;
 use App\Models\User;
+use App\Support\DashboardCharts;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -80,26 +81,37 @@ class DashboardController extends Controller
             $ratingsFilteredQuery->whereIn('rate_score', [1, 2]);
         }
 
-        $totalRatings = (clone $ratingsFilteredQuery)->count();
         // Distinct people behind those ratings -- each respondent scores several
         // attributes, so the rating count is far larger than the headcount.
         $filteredRespondents = (clone $ratingsFilteredQuery)
             ->distinct('customer_id')
             ->count('customer_id');
-        $verySatisfied = (clone $ratingsFilteredQuery)->where('rate_score', 5)->count();
-        $satisfied = (clone $ratingsFilteredQuery)->where('rate_score', 4)->count();
-        $neutral = (clone $ratingsFilteredQuery)->where('rate_score', 3)->count();
-        $dissatisfied = (clone $ratingsFilteredQuery)->whereIn('rate_score', [1, 2])->count();
+        // How many times each score was given in the period, in one pass; every
+        // rating figure below is a sum over these.
+        $scoreCounts = (clone $ratingsQuery)
+            ->groupBy('rate_score')
+            ->selectRaw('rate_score, COUNT(*) as n')
+            ->pluck('n', 'rate_score');
+        $countOf = fn (int ...$scores) => (int) $scoreCounts->only($scores)->sum();
 
-        // Get distribution for ALL ratings (for pie chart) with date filter only
-        $allRatingsQuery = CustomerAttributeRating::query();
-        $applyRange($allRatingsQuery);
+        $allTotalRatings = (int) $scoreCounts->sum();
+        $allVerySatisfied = $countOf(5);
+        $allSatisfied = $countOf(4);
+        $allNeutral = $countOf(3);
+        $allDissatisfied = $countOf(1, 2);
+        $allNotApplicable = $countOf(DashboardCharts::NOT_APPLICABLE);
 
-        $allTotalRatings = (clone $allRatingsQuery)->count();
-        $allVerySatisfied = (clone $allRatingsQuery)->where('rate_score', 5)->count();
-        $allSatisfied = (clone $allRatingsQuery)->where('rate_score', 4)->count();
-        $allNeutral = (clone $allRatingsQuery)->where('rate_score', 3)->count();
-        $allDissatisfied = (clone $allRatingsQuery)->whereIn('rate_score', [1, 2])->count();
+        // The same counts, limited to the selected rating type.
+        $showPositive = in_array($ratingFilter, ['all', 'positive'], true);
+        $showNeutral = in_array($ratingFilter, ['all', 'neutral'], true);
+        $showNegative = in_array($ratingFilter, ['all', 'negative'], true);
+        $verySatisfied = $showPositive ? $allVerySatisfied : 0;
+        $satisfied = $showPositive ? $allSatisfied : 0;
+        $neutral = $showNeutral ? $allNeutral : 0;
+        $dissatisfied = $showNegative ? $allDissatisfied : 0;
+        $totalRatings = $ratingFilter === 'all'
+            ? $allTotalRatings
+            : $verySatisfied + $satisfied + $neutral + $dissatisfied;
 
         $distribution = [
             'very_satisfied' => [
@@ -118,11 +130,19 @@ class DashboardController extends Controller
                 'count' => $allDissatisfied,
                 'pct' => $allTotalRatings > 0 ? round(($allDissatisfied / $allTotalRatings) * 100, 2) : 0,
             ],
+            'not_applicable' => [
+                'count' => $allNotApplicable,
+                'pct' => $allTotalRatings > 0 ? round(($allNotApplicable / $allTotalRatings) * 100, 2) : 0,
+            ],
             'total_ratings' => $allTotalRatings,
         ];
 
-        // Average score out of 5 across the selected window.
-        $averageRating = (clone $ratingsQuery)->avg('rate_score');
+        // Average score out of 5 across the selected window. N/A is stored as a
+        // 6, so counting it would push the average up.
+        $scored = $allTotalRatings - $allNotApplicable;
+        $averageRating = $scored > 0
+            ? $scoreCounts->except(DashboardCharts::NOT_APPLICABLE)->map(fn ($n, $score) => $n * $score)->sum() / $scored
+            : 0;
 
         // Stats based on filters
         $stats = [
@@ -153,6 +173,7 @@ class DashboardController extends Controller
                 'services' => Services::count(),
             ],
             'distribution' => $distribution,
+            'charts' => (new DashboardCharts($dateRange, $dateRangeEnd))->all(),
             'filters' => array_merge([
                 'rating_filter' => $ratingFilter,
                 'date_filter' => $dateFilter,

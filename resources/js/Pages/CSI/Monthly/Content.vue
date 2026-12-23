@@ -403,6 +403,7 @@
                 <h6 class="text-muted mb-3">Comments:</h6>
                 <div v-for="(comment, index) in data.comments" :key="index" class="mb-2 p-2 bg-light rounded">
                     <strong>[{{ index + 1 }}]</strong> {{ comment.text }}
+                    <span v-if="comment.is_complaint" class="badge bg-danger ms-1">Complaint</span>
                 </div>
             </div>
         </div>

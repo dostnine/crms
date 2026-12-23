@@ -847,7 +847,7 @@
 
                 <template v-for="(comment, index) in data.comments" class="m-5 mb-10">
                     <table style="margin-left: 40px" >
-                    <p>[{{ index +1 }}] {{ comment.text }}</p>
+                    <p>[{{ index +1 }}] {{ comment.text }} <span v-if="comment.is_complaint" class="badge bg-danger">Complaint</span></p>
                     </table>
                 </template>
             </div>

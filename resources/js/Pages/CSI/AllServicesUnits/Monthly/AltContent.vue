@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from 'vue'
+import FeedbackList from './FeedbackList.vue'
 
 const props = defineProps({
   data: {
@@ -126,14 +127,6 @@ const normalizedComments = computed(() => {
   return (props.data?.comments || [])
     .map(normalizeComment)
     .filter((item) => item.text);
-});
-
-const commentEntries = computed(() => {
-  return normalizedComments.value.filter((item) => !item.isComplaint);
-});
-
-const complaintEntries = computed(() => {
-  return normalizedComments.value.filter((item) => item.isComplaint);
 });
 
 const getRowVssCount = (row) => {
@@ -354,12 +347,12 @@ const formatNumberOrDash = (value) => {
                 </tr>
                 <tr v-else-if="isAdminSupportUnit(unit)">
                   <td class="pl-5">{{ unit.unit_name }}</td>
-                  <td class="text-center">-</td>
-                  <td class="text-center">-</td>
-                  <td class="text-center">-</td>
-                  <td class="text-center">-</td>
-                  <td class="text-center">-</td>
-                  <td class="text-center">-</td>
+                  <td></td>
+                  <td></td>
+                  <td></td>
+                  <td></td>
+                  <td></td>
+                  <td></td>
                 </tr>
 
                 <template v-if="!isAdminSupportUnit(unit) && getUnitPstosWithData(service.id, unit.id).length > 0">
@@ -516,73 +509,7 @@ const formatNumberOrDash = (value) => {
       <div class="alt-assessment-title alt-comments-title">
         <span>COMMENTS AND COMPLAINTS:</span>
       </div>
-      <div class="alt-comments-summary">
-        <div class="alt-comments-item">
-          <span class="label">Comments:</span>
-          <span class="value">{{ props.data.total_comments || 0 }}</span>
-        </div>
-        <div class="alt-comments-item">
-          <span class="label">Complaints:</span>
-          <span class="value">{{ props.data.total_complaints || 0 }}</span>
-        </div>
-      </div>
-      <div v-if="normalizedComments.length > 0" class="alt-comments-list">
-        <div v-if="commentEntries.length > 0" class="alt-comment-print-section">
-          <div class="alt-section-title">COMMENTS LIST ({{ commentEntries.length }} TOTAL)</div>
-          <table class="table table-sm alt-comments-table">
-              <thead>
-                  <tr>
-                      <th>#</th>
-                      <th>Unit</th>
-                      <th>Sub Unit</th>
-                      <th>PSTO</th>
-                      <th>Comment</th>
-                      <th>Date</th>
-                  </tr>
-              </thead>
-              <tbody>
-                  <tr v-for="(entry, index) in commentEntries" :key="'alt-comment-only-' + index">
-                      <td><strong>{{ index + 1 }}</strong></td>
-                      <td>{{ entry.unit }}</td>
-                      <td>{{ entry.subUnit }}</td>
-                      <td>{{ entry.psto }}</td>
-                      <td>
-                        {{ entry.text || '' }}
-                      </td>
-                      <td>{{ entry.date }}</td>
-                  </tr>
-              </tbody>
-          </table>
-        </div>
-
-        <div v-if="complaintEntries.length > 0" class="alt-comment-print-section alt-complaint-print-section">
-          <div class="alt-section-title" style="color: #b91c1c;">COMPLAINTS LIST ({{ complaintEntries.length }} TOTAL)</div>
-          <table class="table table-sm alt-comments-table">
-              <thead>
-                  <tr>
-                      <th>#</th>
-                      <th>Unit</th>
-                      <th>Sub Unit</th>
-                      <th>PSTO</th>
-                      <th>Complaint</th>
-                      <th>Date</th>
-                  </tr>
-              </thead>
-              <tbody>
-                  <tr v-for="(entry, index) in complaintEntries" :key="'alt-complaint-only-' + index">
-                      <td><strong>{{ index + 1 }}</strong></td>
-                      <td>{{ entry.unit }}</td>
-                      <td>{{ entry.subUnit }}</td>
-                      <td>{{ entry.psto }}</td>
-                      <td style="color: red; font-weight: bold;">
-                        {{ entry.text || '' }}
-                      </td>
-                      <td>{{ entry.date }}</td>
-                  </tr>
-              </tbody>
-          </table>
-        </div>
-      </div>
+      <FeedbackList :entries="normalizedComments" />
     </div>
 
     <!-- Assessment Summary -->
@@ -657,15 +584,6 @@ const formatNumberOrDash = (value) => {
   .alt-comments-section {
     display: block !important;
     clear: both !important;
-    break-before: page;
-    page-break-before: always;
-  }
-  .alt-comment-print-section {
-    display: block !important;
-    break-inside: auto;
-    page-break-inside: auto;
-  }
-  .alt-complaint-print-section {
     break-before: page;
     page-break-before: always;
   }
@@ -759,46 +677,6 @@ const formatNumberOrDash = (value) => {
   font-weight: 700;
   font-size: 11px;
   margin-bottom: 4px;
-}
-.alt-comments-summary {
-  display: flex;
-  gap: 16px;
-  margin-bottom: 6px;
-}
-.alt-comments-item {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 10.5px;
-}
-.alt-comments-item .label {
-  font-weight: 700;
-}
-.alt-comments-item .value {
-  padding: 2px 6px;
-  border: 1px solid #333;
-  background: #fff2b3;
-  font-weight: 700;
-}
-.alt-comments-list {
-  margin-top: 6px;
-}
-.alt-comment-print-section + .alt-comment-print-section {
-  margin-top: 12px;
-}
-.alt-comments-table {
-  font-size: 10px;
-  width: 100%;
-  border-collapse: collapse;
-}
-.alt-comments-table th, .alt-comments-table td {
-  border: 1px solid #333;
-  padding: 3px;
-  text-align: left;
-}
-.alt-comments-table th {
-  background: #e3f2fd;
-  font-weight: bold;
 }
 .alt-assessment p {
   margin: 6px 0;

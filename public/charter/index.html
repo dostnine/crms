@@ -5633,9 +5633,9 @@ svg.po-chip { border: 0; border-radius: 0; fill: none; stroke: var(--foil); stro
     posterStage.addEventListener('touchstart', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
 
     // Feedback: the Customer Satisfaction Feedback (CSF) survey. The form
-    // asks for the region only, and a single region is chosen already; the
-    // survey's own pages then ask for the service and the unit. The regions
-    // come from the CRMS, each with the address its survey starts at:
+    // asks for the region only when the CRMS gives more than one; a single
+    // region is taken without asking. The survey's own pages then ask for the
+    // service and the unit. Each region has the address its survey starts at:
     // { label, options: [{ name, url }] }.
     const CSF_OPTIONS = '/services/csf/options';
     const CSF_QR = '/services/csf/qr';          // draws an address of the survey as a QR code
@@ -5662,19 +5662,19 @@ svg.po-chip { border: 0; border-radius: 0; fill: none; stroke: var(--foil); stro
     csfQrCode.addEventListener('error', () => { csfQr.hidden = true; });
     // The region in the dropdown: where its survey starts, and the QR code of that.
     const pickCsf = () => {
-        const region = csfRegions.options[csfFields.querySelector('select').value];
+        const pick = csfFields.querySelector('select');
+        const region = csfRegions.options[pick ? pick.value : 0];
         csfUrl = region ? region.url : '';
         csfGo.disabled = !csfUrl;
         drawCsfQr(csfUrl, region ? region.name : '');
     };
     const drawCsf = () => {
-        const only = csfRegions.options.length === 1;
-        csfFields.innerHTML = `
+        csfFields.innerHTML = csfRegions.options.length === 1 ? '' : `
             <label class="csf-field">
                 <span class="csf-label">${esc(csfRegions.label)}</span>
                 <span class="csf-pick"><select required>
-                    <option value="" disabled hidden${only ? '' : ' selected'}>Select ${esc(csfRegions.label)}</option>
-                    ${csfRegions.options.map((o, n) => `<option value="${n}"${only ? ' selected' : ''}>${esc(o.name)}</option>`).join('')}
+                    <option value="" disabled hidden selected>Select ${esc(csfRegions.label)}</option>
+                    ${csfRegions.options.map((o, n) => `<option value="${n}">${esc(o.name)}</option>`).join('')}
                 </select></span>
             </label>`;
         pickCsf();
@@ -5697,9 +5697,9 @@ svg.po-chip { border: 0; border-radius: 0; fill: none; stroke: var(--foil); stro
                 csfRegions = regions;
             } catch (err) {
                 // No list (offline, or the CRMS did not answer): the survey's
-                // own first page asks for the region.
+                // own first address leads to the default region.
                 if (layer !== 'csf') return;
-                csfSay('The regions could not be loaded here. The survey will ask for yours on its first page.');
+                csfSay('');
                 csfUrl = CSF_START;
                 csfGo.disabled = false;
                 return;

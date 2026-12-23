@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests;
 
+use App\Support\FeedbackType;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class SurveyFormRequest extends FormRequest
 {
@@ -26,7 +28,7 @@ class SurveyFormRequest extends FormRequest
             //
             'region_id' => 'required|integer|exists:regions,id',
             'service_id' => 'required|integer|exists:services,id',
-            'unit_id' => 'required|integer|exists:units,id',
+            'unit_id' => ['required', 'integer', Rule::exists('units', 'id')->withoutTrashed()],
 
             //customer validation
             'email' => 'nullable|email|max:255',
@@ -48,6 +50,7 @@ class SurveyFormRequest extends FormRequest
             //customer comment validation
             'comment' => 'nullable|string',
             'is_complaint' => 'boolean',
+            'feedback_type' => ['nullable', Rule::in(FeedbackType::ALL)],
 
             //customer toher data validation
             'indication' => 'nullable|string|max:255',

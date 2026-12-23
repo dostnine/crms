@@ -1,12 +1,14 @@
 <script setup>
 import AppLayout from '@/Layouts/AppLayout.vue';
+import DashboardCharts from '@/Components/Charts/DashboardCharts.vue';
 import { Link, router } from '@inertiajs/vue3';
-import { computed, reactive, onMounted } from 'vue';
+import { computed, reactive, ref, watch, onMounted, onUnmounted } from 'vue';
 
 const props = defineProps({
     stats: { type: Object, default: () => ({}) },
     module_counts: { type: Object, default: () => ({}) },
     distribution: { type: Object, default: () => ({}) },
+    charts: { type: Object, required: true },
     filters: {
         type: Object,
         default: () => ({ rating_filter: 'all', date_filter: 'all' }),
@@ -53,7 +55,6 @@ const needsMonth = computed(() => currentDateFilter.value === 'month');
 const needsQuarter = computed(() => currentDateFilter.value === 'quarter');
 const needsYear = computed(() => ['month', 'quarter', 'year'].includes(currentDateFilter.value));
 const needsRange = computed(() => currentDateFilter.value === 'range');
-const showPeriodPicker = computed(() => needsYear.value || needsRange.value);
 
 const now = new Date();
 
@@ -102,7 +103,55 @@ const onPeriodChange = () => {
     if (!needsRange.value) reload();
 };
 
-const canApplyRange = computed(() => Boolean(period.date_from || period.date_to));
+const rangeReversed = computed(() => Boolean(period.date_from && period.date_to && period.date_from > period.date_to));
+const canApplyRange = computed(() => Boolean(period.date_from || period.date_to) && !rangeReversed.value);
+
+// Previous / next buttons beside the dropdowns. They stay within the years on
+// offer and stop at the current period. `per` is how many periods a year has.
+const stepTarget = (direction) => {
+    const years = props.available_years;
+    if (currentDateFilter.value === 'year') {
+        // Years without data are not on the list, so step along the list itself.
+        const sorted = [...years].sort((a, b) => a - b);
+        const year = sorted[sorted.indexOf(period.year) + direction];
+        return sorted.includes(period.year) && year <= now.getFullYear() ? { year } : null;
+    }
+    const field = currentDateFilter.value;
+    const per = field === 'month' ? 12 : 4;
+    const current = now.getFullYear() * per + Math.floor(now.getMonth() / (12 / per));
+    const target = period.year * per + period[field] - 1 + direction;
+    const year = Math.floor(target / per);
+    return years.includes(year) && target <= current ? { year, [field]: (target % per) + 1 } : null;
+};
+const previousPeriod = computed(() => (needsYear.value ? stepTarget(-1) : null));
+const nextPeriod = computed(() => (needsYear.value ? stepTarget(1) : null));
+const goToPeriod = (target) => {
+    if (!target) return;
+    Object.assign(period, target);
+    reload();
+};
+
+// What is filtered right now, each with the link that removes only that one.
+const activeFilters = computed(() => {
+    const list = [];
+    const label = props.filters.period_label;
+    if (currentDateFilter.value !== 'all' && label && label !== 'All Time') {
+        list.push({ key: 'period', label, href: buildFilterUrl(currentRatingFilter.value, 'all') });
+    }
+    if (currentRatingFilter.value !== 'all') {
+        const option = ratingFilters.find((r) => r.value === currentRatingFilter.value);
+        list.push({ key: 'rating', label: option?.label, href: buildFilterUrl('all', currentDateFilter.value) });
+    }
+    return list;
+});
+
+// Shown while new figures are on their way.
+const loading = ref(false);
+const stopListening = [
+    router.on('start', () => (loading.value = true)),
+    router.on('finish', () => (loading.value = false)),
+];
+onUnmounted(() => stopListening.forEach((stop) => stop()));
 
 const distributionStops = computed(() => {
     const vs = Number(props.distribution?.very_satisfied?.pct || 0);
@@ -155,14 +204,20 @@ const prefersReducedMotion =
     typeof window !== 'undefined' && window.matchMedia &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+const countRuns = {};
+
 function countUp(key, to, duration = 1100) {
     to = Number(to) || 0;
-    if (prefersReducedMotion || to === 0) { displays[key] = to; return; }
+    // A newer count replaces one that is still running.
+    const run = (countRuns[key] = (countRuns[key] ?? 0) + 1);
+    const from = displays[key] ?? 0;
+    if (prefersReducedMotion || to === from) { displays[key] = to; return; }
     const start = performance.now();
     const tick = (now) => {
-        const p = Math.min((now - start) / duration, 1);
+        if (countRuns[key] !== run) return;
+        const p = Math.min(Math.max((now - start) / duration, 0), 1);
         const eased = 1 - Math.pow(1 - p, 3);
-        displays[key] = to * eased;
+        displays[key] = from + (to - from) * eased;
         if (p < 1) requestAnimationFrame(tick);
         else displays[key] = to;
     };
@@ -178,10 +233,15 @@ const fmt = (stat) => {
     return Math.round(v).toLocaleString();
 };
 
-onMounted(() => {
-    quickStats.value.forEach((s) => countUp(s.key, s.value));
-    countUp('mix_total', props.distribution?.total_ratings ?? 0);
-});
+const countAll = (duration) => {
+    quickStats.value.forEach((s) => countUp(s.key, s.value, duration));
+    countUp('mix_total', props.distribution?.total_ratings ?? 0, duration);
+};
+
+onMounted(() => countAll());
+// Changing a filter keeps this page open, so the cards must follow the new
+// figures; otherwise they go on showing the previous period.
+watch(() => [props.stats, props.distribution], () => countAll(500));
 </script>
 
 <template>
@@ -226,75 +286,91 @@ onMounted(() => {
 
                 <!-- Filters -->
                 <section class="filter-section mb-4">
-                    <div class="filter-card">
+                    <div class="filter-card" :aria-busy="loading">
                         <div class="filter-header">
                             <h3 class="filter-title"><i class="ri-filter-3-line me-2"></i>Filter Data</h3>
-                            <span v-if="currentRatingFilter !== 'all' || currentDateFilter !== 'all'" class="filter-badge"><i class="ri-check-line me-1"></i>Active</span>
+                            <span v-if="loading" class="filter-loading" role="status"><span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Updating...</span>
+                            <span v-else-if="activeFilters.length" class="filter-badge"><i class="ri-check-line me-1"></i>{{ activeFilters.length }} active</span>
                         </div>
                         <div class="filter-body">
-                            <div class="filter-group">
-                                <label class="filter-label">Time Period</label>
-                                <div class="filter-buttons">
-                                    <Link v-for="dateOption in dateFilters" :key="dateOption.value" :href="buildFilterUrl(currentRatingFilter, dateOption.value)" class="filter-btn" :class="{ active: currentDateFilter === dateOption.value }"><i v-if="dateOption.icon" :class="dateOption.icon" class="me-1"></i>{{ dateOption.label }}</Link>
-                                </div>
-                            </div>
-                            <div class="filter-group">
-                                <label class="filter-label">Rating Type</label>
-                                <div class="filter-buttons">
-                                    <Link v-for="ratingOption in ratingFilters" :key="ratingOption.value" :href="buildFilterUrl(ratingOption.value, currentDateFilter)" class="filter-btn" :class="{ active: currentRatingFilter === ratingOption.value, 'btn-positive': ratingOption.value === 'positive', 'btn-neutral': ratingOption.value === 'neutral', 'btn-negative': ratingOption.value === 'negative' }"><i :class="ratingOption.icon" class="me-1"></i>{{ ratingOption.label }}</Link>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- Period selector for the chosen type, like the report builder -->
-                        <div v-if="showPeriodPicker" class="custom-period">
-                            <div class="custom-row">
-                                <div v-if="needsMonth" class="custom-field">
-                                    <label class="filter-label">Month</label>
-                                    <select v-model.number="period.month" class="form-select form-select-sm" @change="onPeriodChange">
-                                        <option v-for="m in monthOptions" :key="m.value" :value="m.value">{{ m.label }}</option>
-                                    </select>
-                                </div>
-
-                                <div v-if="needsQuarter" class="custom-field">
-                                    <label class="filter-label">Quarter</label>
-                                    <select v-model.number="period.quarter" class="form-select form-select-sm" @change="onPeriodChange">
-                                        <option v-for="q in quarterOptions" :key="q.value" :value="q.value">{{ q.label }}</option>
-                                    </select>
-                                </div>
-
-                                <div v-if="needsYear" class="custom-field">
-                                    <label class="filter-label">Year</label>
-                                    <select v-model.number="period.year" class="form-select form-select-sm" @change="onPeriodChange">
-                                        <option v-for="y in props.available_years" :key="y" :value="y">{{ y }}</option>
-                                    </select>
-                                </div>
-
-                                <template v-if="needsRange">
-                                    <div class="custom-field">
-                                        <label class="filter-label">From</label>
-                                        <input v-model="period.date_from" type="date" class="form-control form-control-sm">
+                            <div class="filter-row">
+                                <span id="filter-period-label" class="filter-label">Time Period</span>
+                                <div class="filter-controls">
+                                    <div class="filter-buttons" role="group" aria-labelledby="filter-period-label">
+                                        <Link
+                                            v-for="option in dateFilters"
+                                            :key="option.value"
+                                            :href="buildFilterUrl(currentRatingFilter, option.value)"
+                                            preserve-state
+                                            preserve-scroll
+                                            class="filter-btn"
+                                            :class="{ active: currentDateFilter === option.value }"
+                                            :aria-current="currentDateFilter === option.value ? 'true' : null"
+                                        ><i v-if="option.icon" :class="option.icon" class="me-1"></i>{{ option.label }}</Link>
                                     </div>
-                                    <div class="custom-field">
-                                        <label class="filter-label">To</label>
-                                        <input v-model="period.date_to" type="date" class="form-control form-control-sm">
-                                    </div>
-                                    <div class="custom-field custom-actions">
-                                        <button type="button" class="btn btn-primary btn-sm" :disabled="!canApplyRange" @click="reload">
-                                            <i class="ri-search-line me-1"></i>Apply
+
+                                    <!-- Which month, quarter or year -->
+                                    <div v-if="needsYear" class="period-picker">
+                                        <button type="button" class="step-btn" :disabled="!previousPeriod || loading" :aria-label="`Previous ${currentDateFilter}`" :title="`Previous ${currentDateFilter}`" @click="goToPeriod(previousPeriod)">
+                                            <i class="ri-arrow-left-s-line"></i>
+                                        </button>
+                                        <select v-if="needsMonth" v-model.number="period.month" class="form-select form-select-sm" aria-label="Month" @change="onPeriodChange">
+                                            <option v-for="m in monthOptions" :key="m.value" :value="m.value">{{ m.label }}</option>
+                                        </select>
+                                        <select v-if="needsQuarter" v-model.number="period.quarter" class="form-select form-select-sm" aria-label="Quarter" @change="onPeriodChange">
+                                            <option v-for="q in quarterOptions" :key="q.value" :value="q.value">{{ q.label }}</option>
+                                        </select>
+                                        <select v-model.number="period.year" class="form-select form-select-sm" aria-label="Year" @change="onPeriodChange">
+                                            <option v-for="y in props.available_years" :key="y" :value="y">{{ y }}</option>
+                                        </select>
+                                        <button type="button" class="step-btn" :disabled="!nextPeriod || loading" :aria-label="`Next ${currentDateFilter}`" :title="`Next ${currentDateFilter}`" @click="goToPeriod(nextPeriod)">
+                                            <i class="ri-arrow-right-s-line"></i>
                                         </button>
                                     </div>
-                                </template>
+
+                                    <!-- From / To -->
+                                    <form v-if="needsRange" class="period-picker" @submit.prevent="canApplyRange && reload()">
+                                        <label class="range-field">From <input v-model="period.date_from" type="date" class="form-control form-control-sm"></label>
+                                        <label class="range-field">To <input v-model="period.date_to" type="date" class="form-control form-control-sm"></label>
+                                        <button type="submit" class="btn btn-primary btn-sm range-apply" :disabled="!canApplyRange || loading">Apply</button>
+                                        <p v-if="rangeReversed" class="range-hint range-error mb-0">The From date is after the To date.</p>
+                                        <p v-else-if="!canApplyRange" class="range-hint mb-0">Pick a From date, a To date, or both.</p>
+                                    </form>
+                                </div>
                             </div>
-                            <p v-if="needsRange && !canApplyRange" class="custom-hint mb-0">Pick a From and/or To date to apply this range.</p>
+
+                            <div class="filter-row">
+                                <span id="filter-rating-label" class="filter-label">Rating Type</span>
+                                <div class="filter-buttons" role="group" aria-labelledby="filter-rating-label">
+                                    <Link
+                                        v-for="option in ratingFilters"
+                                        :key="option.value"
+                                        :href="buildFilterUrl(option.value, currentDateFilter)"
+                                        preserve-state
+                                        preserve-scroll
+                                        class="filter-btn"
+                                        :class="[`btn-${option.value}`, { active: currentRatingFilter === option.value }]"
+                                        :aria-current="currentRatingFilter === option.value ? 'true' : null"
+                                    ><i :class="option.icon" class="me-1"></i>{{ option.label }}</Link>
+                                </div>
+                            </div>
                         </div>
 
-                        <div v-if="currentRatingFilter !== 'all' || currentDateFilter !== 'all'" class="filter-summary">
-                            <span class="summary-text">Showing <strong>{{ (props.stats?.filtered_total_respondents ?? 0).toLocaleString() }}</strong> respondents<span v-if="currentRatingFilter !== 'all'"> who gave a <strong>{{ currentRatingFilter }}</strong> score</span><span v-if="props.filters?.period_label && props.filters.period_label !== 'All Time'"> within <strong>{{ props.filters.period_label }}</strong></span><span v-else> across <strong>all time</strong></span></span>
-                            <Link :href="buildFilterUrl('all', 'all')" class="clear-filter"><i class="ri-close-line me-1"></i> Clear Filters</Link>
+                        <div class="filter-summary" :class="{ 'is-loading': loading }">
+                            <span class="summary-text" aria-live="polite">
+                                Showing <strong>{{ (props.stats?.filtered_total_respondents ?? 0).toLocaleString() }}</strong> respondents
+                                and <strong>{{ (props.stats?.filtered_total_ratings ?? 0).toLocaleString() }}</strong> ratings
+                            </span>
+                            <span v-if="!activeFilters.length" class="summary-text">for all time</span>
+                            <Link v-for="filter in activeFilters" :key="filter.key" :href="filter.href" preserve-state preserve-scroll class="filter-chip" :aria-label="`Remove filter: ${filter.label}`">
+                                {{ filter.label }}<i class="ri-close-line ms-1"></i>
+                            </Link>
+                            <Link v-if="activeFilters.length > 1" :href="buildFilterUrl('all', 'all')" preserve-state preserve-scroll class="clear-filter">Clear all</Link>
                         </div>
                     </div>
                 </section>
+
+                <DashboardCharts :charts="props.charts" :period-label="props.filters.period_label" />
 
                 <!-- Modules + Satisfaction mix -->
                 <section class="row g-3 g-lg-4">
@@ -326,7 +402,7 @@ onMounted(() => {
                             <div class="panel-head"><h3 class="panel-title mb-0"><i class="ri-pie-chart-2-line me-2"></i>Satisfaction Mix</h3></div>
                             <div class="panel-body">
                                 <div class="mix-wrap mb-3">
-                                    <div class="mix-pie" :style="{ background: `conic-gradient(#16a34a 0% ${distributionStops.stop1}%, #2f66b3 ${distributionStops.stop1}% ${distributionStops.stop2}%, #d99a2b ${distributionStops.stop2}% ${distributionStops.stop3}%, #e05260 ${distributionStops.stop3}% ${distributionStops.stop4}%, #e6edf6 ${distributionStops.stop4}% 100%)` }"></div>
+                                    <div class="mix-pie" :style="{ background: `conic-gradient(#16a34a 0% ${distributionStops.stop1}%, #2f66b3 ${distributionStops.stop1}% ${distributionStops.stop2}%, #d99a2b ${distributionStops.stop2}% ${distributionStops.stop3}%, #e05260 ${distributionStops.stop3}% ${distributionStops.stop4}%, #c3d0df ${distributionStops.stop4}% 100%)` }"></div>
                                     <div class="mix-center">
                                         <div class="mix-total">{{ Math.round(displays.mix_total).toLocaleString() }}</div>
                                         <div class="mix-caption">Total Ratings</div>
@@ -337,6 +413,7 @@ onMounted(() => {
                                     <div class="mix-item"><span class="mix-left"><span class="dot dot-s"></span>Satisfied</span> <strong>{{ props.distribution?.satisfied?.pct ?? 0 }}%</strong></div>
                                     <div class="mix-item"><span class="mix-left"><span class="dot dot-n"></span>Neutral</span> <strong>{{ props.distribution?.neutral?.pct ?? 0 }}%</strong></div>
                                     <div class="mix-item"><span class="mix-left"><span class="dot dot-d"></span>Dissatisfied</span> <strong>{{ props.distribution?.dissatisfied?.pct ?? 0 }}%</strong></div>
+                                    <div class="mix-item"><span class="mix-left"><span class="dot dot-na"></span>N/A</span> <strong>{{ props.distribution?.not_applicable?.pct ?? 0 }}%</strong></div>
                                 </div>
                             </div>
                         </div>
@@ -408,6 +485,7 @@ onMounted(() => {
 
 /* Stat cards */
 .stat-card {
+    height: 100%;
     position: relative;
     overflow: hidden;
     display: flex;
@@ -434,7 +512,14 @@ onMounted(() => {
     color: #fff;
 }
 .stat-label { font-size: 0.78rem; color: #64789a; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; }
-.stat-value { font-size: 1.7rem; color: #0d2f54; font-weight: 800; line-height: 1; }
+.stat-value { font-size: 1.7rem; color: #0d2f54; font-weight: 800; line-height: 1; white-space: nowrap; }
+/* Five cards beside the open side menu on a laptop screen. */
+@media (min-width: 1200px) and (max-width: 1599px) {
+    .stat-card { gap: 10px; padding: 16px 12px; }
+    .stat-icon-chip { width: 42px; height: 42px; font-size: 1.25rem; }
+    .stat-label { font-size: 0.72rem; letter-spacing: 0; }
+    .stat-value { font-size: 1.4rem; }
+}
 
 .tone-blue .stat-accent { background: linear-gradient(90deg, #38bdf8, #2f66b3); }
 .tone-blue .stat-icon-chip { background: linear-gradient(135deg, #38bdf8, #2f66b3); }
@@ -452,9 +537,12 @@ onMounted(() => {
 .filter-header { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; background: linear-gradient(90deg, #10214a, #123a6b); }
 .filter-title { color: #fff; font-size: 0.95rem; font-weight: 700; margin: 0; }
 .filter-badge { background: linear-gradient(135deg, #34d399, #059669); color: #fff; font-size: 0.75rem; font-weight: 600; padding: 4px 12px; border-radius: 20px; }
-.filter-body { padding: 18px; display: flex; flex-wrap: wrap; gap: 22px; }
-.filter-group { flex: 1; min-width: 250px; }
-.filter-label { display: block; font-size: 0.78rem; font-weight: 700; color: #3f6c9e; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 0.5px; }
+.filter-loading { display: inline-flex; align-items: center; color: #dbe9fb; font-size: 0.8rem; font-weight: 600; }
+.filter-body { padding: 6px 18px; }
+.filter-row { display: grid; grid-template-columns: 120px minmax(0, 1fr); align-items: start; gap: 12px; padding: 14px 0; }
+.filter-row + .filter-row { border-top: 1px solid #e8f0f9; }
+.filter-label { padding-top: 10px; font-size: 0.78rem; font-weight: 700; color: #3f6c9e; text-transform: uppercase; letter-spacing: 0.5px; }
+.filter-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .filter-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .filter-btn { display: inline-flex; align-items: center; padding: 8px 15px; font-size: 0.85rem; font-weight: 600; color: #3f6c9e; background: #f1f6fc; border: 1px solid #d8e5f5; border-radius: 999px; text-decoration: none; transition: all 0.2s ease; }
 .filter-btn:hover { background: #e4eef9; border-color: #b8cce2; color: #10214a; transform: translateY(-1px); }
@@ -462,17 +550,29 @@ onMounted(() => {
 .filter-btn.btn-positive.active { background: linear-gradient(135deg, #34d399, #059669); box-shadow: 0 6px 16px rgba(52, 211, 153, 0.35); }
 .filter-btn.btn-neutral.active { background: linear-gradient(135deg, #fbbf24, #d97706); box-shadow: 0 6px 16px rgba(251, 191, 36, 0.35); }
 .filter-btn.btn-negative.active { background: linear-gradient(135deg, #f87171, #dc2626); box-shadow: 0 6px 16px rgba(248, 113, 113, 0.35); }
-.custom-period { padding: 14px 18px; background: #f7fafd; border-top: 1px solid #dbe7f4; }
-.custom-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
-.custom-field { display: flex; flex-direction: column; gap: 4px; min-width: 150px; }
-.custom-field .filter-label { margin-bottom: 0; }
-.custom-actions { min-width: auto; }
-.custom-hint { margin-top: 8px; font-size: 0.8rem; color: #6b7c93; }
+.filter-btn:focus-visible, .step-btn:focus-visible, .filter-chip:focus-visible, .clear-filter:focus-visible { outline: 3px solid rgba(47, 102, 179, 0.45); outline-offset: 2px; }
+.btn-positive:not(.active) i { color: #059669; }
+.btn-neutral:not(.active) i { color: #b45309; }
+.btn-negative:not(.active) i { color: #dc2626; }
 
-.filter-summary { display: flex; align-items: center; justify-content: space-between; padding: 12px 18px; background: #f0f9f4; border-top: 1px solid #dbe7f4; flex-wrap: wrap; gap: 8px; }
+.period-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 6px; background: #f7fafd; border: 1px solid #d8e5f5; border-radius: 12px; }
+.period-picker .form-select { width: auto; border-color: #c5d6ec; }
+.step-btn { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: #2f66b3; font-size: 1.2rem; }
+.step-btn:hover:not(:disabled) { background: #e4eef9; }
+.step-btn:disabled { opacity: 0.35; }
+.range-field { display: inline-flex; align-items: center; gap: 6px; margin: 0; padding-left: 4px; font-size: 0.82rem; font-weight: 600; color: #3f6c9e; }
+.range-field .form-control { width: auto; }
+.range-apply { border-radius: 8px; }
+.range-hint { padding: 0 4px; font-size: 0.8rem; color: #5b7088; }
+.range-error { color: #b91c1c; font-weight: 600; }
+
+.filter-summary { display: flex; align-items: center; padding: 12px 18px; background: #f0f9f4; border-top: 1px solid #dbe7f4; flex-wrap: wrap; gap: 8px; transition: opacity 0.2s ease; }
+.filter-summary.is-loading { opacity: 0.55; }
+.filter-chip { display: inline-flex; align-items: center; padding: 4px 10px 4px 12px; border: 1px solid #b9d9c8; border-radius: 999px; background: #fff; color: #10214a; font-size: 0.8rem; font-weight: 600; text-decoration: none; }
+.filter-chip:hover { border-color: #dc2626; color: #b91c1c; }
 .summary-text { font-size: 0.85rem; color: #3f6c9e; }
 .summary-text strong { color: #10214a; }
-.clear-filter { font-size: 0.85rem; font-weight: 600; color: #dc2626; text-decoration: none; display: inline-flex; align-items: center; }
+.clear-filter { margin-left: auto; font-size: 0.85rem; font-weight: 600; color: #dc2626; text-decoration: none; display: inline-flex; align-items: center; }
 .clear-filter:hover { color: #b91c1c; text-decoration: underline; }
 
 /* Panels */
@@ -519,6 +619,7 @@ onMounted(() => {
 .dot-s { background: #2f66b3; }
 .dot-n { background: #d99a2b; }
 .dot-d { background: #e05260; }
+.dot-na { background: #c3d0df; }
 
 /* Filtered breakdown */
 .rating-card { display: flex; align-items: center; gap: 12px; padding: 14px; background: #fff; border: 1px solid #e6edf6; border-left-width: 4px; border-radius: 12px; transition: all 0.2s ease; }
@@ -532,7 +633,10 @@ onMounted(() => {
 
 @media (max-width: 992px) {
     .hero-content { flex-direction: column; align-items: flex-start; }
-    .filter-group { min-width: 100%; }
+}
+@media (max-width: 768px) {
+    .filter-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    .filter-label { padding-top: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
     .stat-card:hover, .module-tile:hover, .rating-card:hover { transform: none; }

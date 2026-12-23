@@ -1,5 +1,5 @@
 <script setup>
-import { ref, reactive, onMounted, onBeforeUnmount, watch } from "vue";
+import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from "vue";
 import { Head, Link, router } from "@inertiajs/vue3";
 import SignaturePad from "signature_pad";
 import AOS from "aos";
@@ -111,7 +111,7 @@ const form = reactive({
   cc3: null,
   recommend_rate_score: null,
   comment: null,
-  is_complaint: false,
+  feedback_type: null,
   indication: null,
   // signature: null,
   dimension_form: {
@@ -125,13 +125,24 @@ const form = reactive({
   },
   captcha: null,
   current_url: null,
-
-  complaint_scanner: {
-    value: [],
-  },
 });
 
 const formSubmitted = ref(false);
+
+// What the client says their comment is. Asked only once something is written.
+const feedback_types = [
+  { value: "commendation", label: "Commendation", hint: "I am happy with the service", icon: "ri-thumb-up-line" },
+  { value: "suggestion", label: "Suggestion", hint: "Something could be better", icon: "ri-lightbulb-line" },
+  { value: "complaint", label: "Complaint", hint: "I had a problem with the service", icon: "ri-error-warning-line" },
+  { value: "comment", label: "General comment", hint: "Anything else", icon: "ri-chat-3-line" },
+];
+const hasComment = computed(() => !!(form.comment || "").trim());
+
+// "Disagree" or "Very Disagree" on any rating: the reason has to be written.
+// That alone does not make it a complaint: the client says whether it is.
+const lowRated = computed(() =>
+  form.dimension_form.rate_score.some((rate) => rate == 1 || rate == 2)
+);
 
 // This is a kiosk-style form that can sit open for a long time before someone
 // submits it. Ping the server every few minutes so the session (and its CSRF
@@ -234,8 +245,19 @@ const validateForm = () => {
   });
 
   if (!form.recommend_rate_score) missing.push("Recommendation score");
-  if (form.is_complaint && !form.comment) missing.push("Comment");
+  if (lowRated.value && !hasComment.value) missing.push("Comment");
+  if (hasComment.value && !form.feedback_type) missing.push("Kind of comment");
   return missing;
+};
+
+// Bring the first unanswered field into view and put the cursor on it.
+const focusFirstError = () => {
+  const field = document.querySelector(".csf-page .csf-error")?.parentElement;
+  if (!field) return;
+  field
+    .querySelector("select, textarea, button, input:not([type=hidden])")
+    ?.focus({ preventScroll: true });
+  field.scrollIntoView({ behavior: "smooth", block: "center" });
 };
 
 const saveCSF = async () => {
@@ -248,10 +270,9 @@ const saveCSF = async () => {
       title: "Incomplete Form",
       icon: "warning",
       text: "Please answer all required fields before submitting.",
-    });
-    requestAnimationFrame(() => {
-      const el = document.querySelector(".csf-page .text-danger");
-      if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+      // Otherwise closing it focuses Submit again and jumps to the bottom.
+      returnFocus: false,
+      didClose: focusFirstError,
     });
     return;
   }
@@ -318,27 +339,11 @@ const saveCSF = async () => {
   }
 };
 
-const updateIsComplaint = (index, rate_score) => {
-  if (
-    form.dimension_form.rate_score[index] > 0 &&
-    form.dimension_form.rate_score[index] < 4
-  ) {
-    form.complaint_scanner.value[index] = true;
-  } else {
-    form.complaint_scanner.value[index] = false;
-  }
-
-  if (form.dimension_form.rate_score[index] == 6) {
+const rateDimension = (index, rate_score) => {
+  form.dimension_form.rate_score[index] = rate_score;
+  if (rate_score == 6) {
     form.dimension_form.importance_rate_score[index] = 5;
   }
-
-  form.is_complaint = false;
-  form.complaint_scanner.value.forEach((value) => {
-    if (value === true) {
-      form.is_complaint = true;
-      return; // If we found any true value, we can exit the loop
-    }
-  });
 };
 
 // const clearSignature = () => {
@@ -500,7 +505,7 @@ watch(
 
 
                         <div
-                          class="text-danger small mt-1"
+                          class="csf-error text-danger small mt-1"
                           v-if="formSubmitted && !form.client_type"
                         >
                           This field is required
@@ -519,7 +524,7 @@ watch(
                         </select>
 
 
-                        <div class="text-danger small mt-1" v-if="formSubmitted && !form.sex">
+                        <div class="csf-error text-danger small mt-1" v-if="formSubmitted && !form.sex">
                           This field is required
                         </div>
                       </div>
@@ -541,7 +546,7 @@ watch(
 
 
                         <div
-                          class="text-danger small mt-1"
+                          class="csf-error text-danger small mt-1"
                           v-if="formSubmitted && !form.age_group"
                         >
                           This field is required
@@ -634,7 +639,7 @@ watch(
                     </div>
 
                     <div
-                      class="text-danger ms-3 mt-2"
+                      class="csf-error text-danger ms-3 mt-2"
                       v-if="formSubmitted && !form.cc_form.answer[i]"
                     >
                       This selection is required
@@ -684,13 +689,7 @@ watch(
                               active:
                                 form.dimension_form.rate_score[index] === option.value,
                             }"
-                            @click="
-                              form.dimension_form.rate_score[index] = option.value;
-                              updateIsComplaint(
-                                index,
-                                form.dimension_form.rate_score[index]
-                              );
-                            "
+                            @click="rateDimension(index, option.value)"
                           >
                             <i
                               :class="option.icon"
@@ -701,7 +700,7 @@ watch(
                           </button>
                         </div>
                         <div
-                          class="text-danger mt-2"
+                          class="csf-error text-danger mt-2"
                           v-if="formSubmitted && !form.dimension_form.rate_score[index]"
                         >
                           This selection is required
@@ -744,7 +743,7 @@ watch(
                           <span>1 — Not important</span>
                         </div>
                         <div
-                          class="text-danger mt-2"
+                          class="csf-error text-danger mt-2"
                           v-if="
                             formSubmitted &&
                             !form.dimension_form.importance_rate_score[index]
@@ -795,7 +794,7 @@ watch(
                   </div>
 
                   <div
-                    class="text-danger"
+                    class="csf-error text-danger"
                     v-if="formSubmitted && !form.recommend_rate_score"
                   >
                     This selection is required
@@ -812,37 +811,52 @@ watch(
                 <div class="card-body">
                   <h5 class="card-title fw-bold">
                     Please write your comment/suggestions below.
-                    <span v-if="form.is_complaint == true" class="text-danger">*</span>
+                    <span v-if="lowRated" class="text-danger">*</span>
                     <span v-else class="text-info">(Optional)</span>
                   </h5>
 
                   <div class="mb-3">
-                  <textarea
-                      v-if="form.is_complaint == true"
-                      v-model="form.comment"
-                      class="form-control"
-                      rows="10"
-                      style="min-height: 150px; resize: vertical;"
-                      placeholder="Enter your detailed comments/suggestions here"
-                      required
-                    ></textarea>
                     <textarea
-                      v-else
                       v-model="form.comment"
                       class="form-control"
                       rows="10"
                       style="min-height: 150px; resize: vertical;"
                       placeholder="Enter your comments/suggestions here (supports long text)"
+                      :required="lowRated"
                     ></textarea>
                   </div>
 
                   <div
-                    class="text-danger"
-                    v-if="formSubmitted && form.is_complaint == true && !form.comment"
+                    class="csf-error text-danger"
+                    v-if="formSubmitted && lowRated && !hasComment"
                   >
                     This selection is required because you rate low to our services with
                     the options above.<br />
                     Please input the reason/s why you have rated low.
+                  </div>
+
+                  <div v-if="hasComment" class="mt-4">
+                    <h6 id="feedback-type-label" class="fw-bold mb-3">
+                      What kind of comment is this? <span class="text-danger">*</span>
+                    </h6>
+                    <div class="csf-type-options" role="group" aria-labelledby="feedback-type-label">
+                      <button
+                        v-for="type in feedback_types"
+                        :key="type.value"
+                        type="button"
+                        class="btn btn-outline-secondary csf-rate-btn"
+                        :class="{ active: form.feedback_type === type.value }"
+                        :aria-pressed="form.feedback_type === type.value"
+                        @click="form.feedback_type = type.value"
+                      >
+                        <i :class="type.icon" class="fs-4 d-block mb-1"></i>
+                        {{ type.label }}
+                        <small class="d-block fw-normal">{{ type.hint }}</small>
+                      </button>
+                    </div>
+                    <div class="csf-error text-danger mt-2" v-if="formSubmitted && !form.feedback_type">
+                      This selection is required
+                    </div>
                   </div>
                 </div>
               </div>
@@ -903,7 +917,7 @@ watch(
                         type="submit"
                         class="btn csf-submit"
                         :disabled="
-                          form.processing || (form.is_complaint && !form.comment)
+                          form.processing || (lowRated && !hasComment)
                         "
                       >
                         <i class="ri-send-plane-line me-2"></i>Submit
@@ -920,6 +934,16 @@ watch(
   </div>
 </template>
 <style>
+.csf-type-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+.csf-page .csf-type-options .csf-rate-btn {
+  width: 100%;
+  max-width: none;
+  white-space: normal;
+}
 .csf-page {
   position: relative;
   min-height: 100vh;

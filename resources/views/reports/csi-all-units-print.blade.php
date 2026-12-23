@@ -404,7 +404,7 @@ $normalized = array_merge($complaintRows, $commentRows);
                 @elseif($isAdmin)
                     <tr>
                         <td class="pl-5">{{ $unit['unit_name'] ?? '' }}</td>
-                        @for($i = 0; $i < 6; $i++)<td class="text-center">-</td>@endfor
+                        @for($i = 0; $i < 6; $i++)<td></td>@endfor
                     </tr>
                 @endif
 
@@ -519,7 +519,7 @@ $normalized = array_merge($complaintRows, $commentRows);
                 @elseif($isAdmin)
                     <tr>
                         <td class="pl-5">{{ $unit['unit_name'] ?? '' }}</td>
-                        @for($i = 0; $i < 6; $i++)<td class="text-center">-</td>@endfor
+                        @for($i = 0; $i < 6; $i++)<td></td>@endfor
                     </tr>
                 @endif
 
@@ -736,7 +736,7 @@ $normalized = array_merge($complaintRows, $commentRows);
     Comments: <span class="bold">{{ count($commentRows) }}</span>
     &nbsp;&nbsp; Complaints: <span class="bold">{{ count($complaintRows) }}</span>
     <span style="color:#5a6b80;">
-        &nbsp;&nbsp;(of {{ ($total_comments ?? 0) + ($total_complaints ?? 0) }} submitted &mdash; blank and "none"/"n/a" entries omitted)
+        &nbsp;&nbsp;(blank and "none"/"n/a" entries omitted)
     </span>
 </div>
 

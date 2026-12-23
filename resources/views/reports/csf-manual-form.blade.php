@@ -26,6 +26,14 @@ $ratings = [
 ];
 $importance = [5 => 'Very Important', 4 => 'Important', 3 => 'Moderately', 2 => 'Slightly', 1 => 'Not at all'];
 
+// The same kinds of comment, in the same words, as the online form.
+$feedbackTypes = [
+    'Commendation' => 'I am happy with the service',
+    'Suggestion' => 'Something could be better',
+    'Complaint' => 'I had a problem with the service',
+    'General comment' => 'Anything else',
+];
+
 // dompdf only draws SVG that is loaded as an image, so each face is a small
 // SVG document in a data: URI. The mouths are straight lines and cubic
 // curves; php-svg-lib, which dompdf rasterizes SVG with, can drop arcs.
@@ -253,7 +261,18 @@ foreach ($ratings as [$mood]) {
         border-radius: 2.5pt;
     }
     .comments td {
-        height: 128pt;
+        height: 92pt;
+    }
+    .kinds td {
+        padding: 3pt 5pt;
+        font-size: 9.5pt;
+        font-weight: bold;
+        vertical-align: top;
+    }
+    .kinds .hint {
+        padding-left: 12pt;
+        font-size: 7.2pt;
+        font-weight: normal;
     }
     .signature td {
         padding: 6pt 0 8pt;
@@ -480,12 +499,27 @@ foreach ($ratings as [$mood]) {
         <tr>
             <td>
                 Please write your comment/suggestions below.
-                <span class="note">(If you rated Neither Agree nor Disagree(3) or below, please write your complaint so that we could address your concern.)</span>
+                <span class="note">(If you rated Disagree or Strongly Disagree on any item, please write the reason so that we could address your concern.)</span>
                 <span class="optional" style="font-size: 8pt;">(Optional)</span>
             </td>
         </tr>
     </table>
     <table class="t comments"><tr><td></td></tr></table>
+    <table class="t prompt">
+        <tr>
+            <td>
+                What kind of comment is this?
+                <span class="note">(If you wrote a comment, please choose one.)</span>
+            </td>
+        </tr>
+    </table>
+    <table class="t kinds">
+        <tr>
+            @foreach ($feedbackTypes as $label => $hint)
+                <td style="width: 25%;"><span class="box"></span>{{ $label }}<div class="hint">{{ $hint }}</div></td>
+            @endforeach
+        </tr>
+    </table>
 
     <table class="t rule"><tr><td></td></tr></table>
     <table class="t prompt">

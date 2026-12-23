@@ -20,6 +20,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use App\Models\CustomerAttributeRating;
 use App\Models\CustomerComment;
+use App\Support\FeedbackFilter;
 use App\Models\CustomerCCRating;
 use App\Models\Customer;
 use App\Models\User;
@@ -43,7 +44,7 @@ class ReportController extends Controller
         $sub_unit_id = $request->sub_unit_id
             ?: (is_array($selectedSubUnit) ? ($selectedSubUnit['id'] ?? null) : null);
 
-        $query = Unit::where('id', $request->unit_id);
+        $query = Unit::withTrashed()->where('id', $request->unit_id);
         if ($withSubUnits) {
             $query->with('sub_units');
         }
@@ -106,27 +107,6 @@ class ReportController extends Controller
             ->with('users', $users);
     }
 
-
-    public function view(Request $request )
-    {
-        //get user
-        $user = Auth::user();
-
-        $dimensions = Dimension::all();
-        $service = Services::findOrFail($request->service_id);
-
-        $unitData = $this->getUnitData($request, true);
-
-        return Inertia::render('Libraries/Service-Units/Views/View')
-            ->with('dimensions', $dimensions)
-            ->with('service', $service)
-            ->with('unit', $unitData['unit'])
-            ->with('unit_pstos', $unitData['unit_pstos'])
-            ->with('sub_unit_pstos', $unitData['sub_unit_pstos'])
-            ->with('sub_unit_types', $unitData['sub_unit_types'])
-            ->with('user', $user);
-
-    }
 
 
     public function generateReports(Request $request)
@@ -558,10 +538,10 @@ class ReportController extends Controller
         $comment_list = CustomerComment::whereIn('customer_id', $customer_ids)
                                     ->whereBetween('created_at', [$request->date_from, $request->date_to])->get();
 
-        $comments = $comment_list->where('comment','!=','')->map(function ($c) { return ['text' => $c->comment, 'is_complaint' => (bool) $c->is_complaint]; })->values();
+        $comments = FeedbackFilter::unitRows($comment_list);
 
-        $total_comments = $comment_list->where('comment','!=','')->count();
-        $total_complaints = $comment_list->where('is_complaint',1)->count();
+        $total_comments = $comments->where('is_complaint', false)->count();
+        $total_complaints = $comments->where('is_complaint', true)->count();
 
         // These come straight off the request rather than being computed, so
         // they need locals of their own for get_defined_vars() to pick them up.
@@ -986,10 +966,10 @@ class ReportController extends Controller
                                     ->whereMonth('created_at', $numericMonth)
                                     ->whereYear('created_at', $request->selected_year)->get();
         
-        $comments = $comment_list->where('comment','!=','')->map(function ($c) { return ['text' => $c->comment, 'is_complaint' => (bool) $c->is_complaint]; })->values(); 
+        $comments = FeedbackFilter::unitRows($comment_list); 
 
-        $total_comments = $comment_list->where('comment','!=','')->count();
-        $total_complaints = $comment_list->where('is_complaint',1)->count();
+        $total_comments = $comments->where('is_complaint', false)->count();
+        $total_complaints = $comments->where('is_complaint', true)->count();
 
 
         // These come straight off the request rather than being computed, so
@@ -1664,11 +1644,11 @@ class ReportController extends Controller
                                         ->whereBetween('created_at', [$startDate, $endDate])
                                         ->whereYear('created_at', $request->selected_year)->get();
 
-        $comments = $comment_list->where('comment','!=','')->map(function ($c) { return ['text' => $c->comment, 'is_complaint' => (bool) $c->is_complaint]; })->values(); 
+        $comments = FeedbackFilter::unitRows($comment_list); 
 
 
-        $total_comments = $comment_list->where('comment','!=','')->count();
-        $total_complaints = $comment_list->where('is_complaint',1)->count();
+        $total_comments = $comments->where('is_complaint', false)->count();
+        $total_complaints = $comments->where('is_complaint', true)->count();
 
         //Respondents list
         $data = CARResource::collection($respondents_list);
@@ -1799,21 +1779,12 @@ class ReportController extends Controller
 
     public function printAllUnits(Request $request)
     {
-        // The All Units figures are produced by six separate generators (monthly,
-        // four quarters, yearly) that each return an Inertia response. Rather
-        // than fork all of them, reuse generateAllUnitReports() as-is and read
-        // the props back off the response -- the PDF is then guaranteed to show
-        // exactly the same numbers as the on-screen preview.
-        $response = $this->generateAllUnitReports($request);
+        $reportData = $this->allUnitsReportData($request);
 
-        if (!$response instanceof \Inertia\Response) {
+        if ($reportData === null) {
             return redirect('/csi/all-units')
                 ->with('error', 'Could not build that report. Please generate it again before printing.');
         }
-
-        $reflection = new \ReflectionProperty($response, 'props');
-        $reflection->setAccessible(true);
-        $reportData = $reflection->getValue($response);
 
         // 'request' is the raw Request object -- Blade wants it as $form, and it
         // must not be passed through under a name the view might serialize.
@@ -1835,13 +1806,58 @@ class ReportController extends Controller
         $font = $dompdf->getFontMetrics()->getFont('DejaVu Sans', 'normal');
         $canvas->page_text($canvas->get_width() - 90, $canvas->get_height() - 20, 'Page {PAGE_NUM} of {PAGE_COUNT}', $font, 8, [0.1, 0.14, 0.23]);
 
+        return $pdf->stream($this->allUnitsFileName($request) . '.pdf');
+    }
+
+    /** The All Units report as an Excel file, with the same figures as the preview and the PDF. */
+    public function exportAllUnits(Request $request)
+    {
+        $reportData = $this->allUnitsReportData($request);
+
+        if ($reportData === null) {
+            return redirect('/csi/all-units')
+                ->with('error', 'Could not build that report. Please generate it again before downloading.');
+        }
+
+        $filters = $request->only([
+            'csi_type', 'selected_month', 'selected_quarter', 'selected_year', 'client_type', 'sex', 'age_group',
+        ]);
+        $book = (new \App\Support\AllUnitsExcel($reportData, $filters, $request->format === 'alternative'))->build();
+
+        return response()->streamDownload(
+            fn () => (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($book))->save('php://output'),
+            $this->allUnitsFileName($request) . '.xlsx',
+            ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']
+        );
+    }
+
+    /**
+     * The All Units figures are produced by six separate generators (monthly,
+     * four quarters, yearly) that each return an Inertia response. Rather than
+     * fork all of them, reuse generateAllUnitReports() as-is and read the props
+     * back off the response -- the PDF and the Excel file are then guaranteed
+     * to show exactly the same numbers as the on-screen preview.
+     */
+    private function allUnitsReportData(Request $request): ?array
+    {
+        $response = $this->generateAllUnitReports($request);
+
+        if (!$response instanceof \Inertia\Response) {
+            return null;
+        }
+
+        return (new \ReflectionProperty($response, 'props'))->getValue($response);
+    }
+
+    private function allUnitsFileName(Request $request): string
+    {
         $period = match ($request->csi_type) {
             'By Quarter' => ($request->selected_quarter ?: '') . '-' . ($request->selected_year ?: ''),
             'By Year/Annual' => (string) ($request->selected_year ?: ''),
             default => ($request->selected_month ?: '') . '-' . ($request->selected_year ?: ''),
         };
 
-        return $pdf->stream('CSI-All-Units-' . $period . '.pdf');
+        return 'CSI-All-Units-' . $period;
     }
 
     public function getCitizenCharterByQuarter($request, $customer_ids, $startDate ,$endDate)
@@ -2703,10 +2719,10 @@ class ReportController extends Controller
          $comment_list = CustomerComment::whereIn('customer_id', $customer_ids)
                                         ->whereYear('created_at', $request->selected_year)->get();
 
-        $comments = $comment_list->where('comment','!=','')->map(function ($c) { return ['text' => $c->comment, 'is_complaint' => (bool) $c->is_complaint]; })->values(); 
+        $comments = FeedbackFilter::unitRows($comment_list); 
 
-        $total_comments = $comment_list->where('comment','!=','')->count();
-        $total_complaints = $comment_list->where('is_complaint',1)->count();
+        $total_comments = $comments->where('is_complaint', false)->count();
+        $total_complaints = $comments->where('is_complaint', true)->count();
 
         //Respondents list
         $data = CARResource::collection($respondents_list);
@@ -3082,6 +3098,7 @@ class ReportController extends Controller
     private function getAllServicesUnitsByRegion($regionId)
     {
         $services = Services::with([
+            'units' => fn ($query) => $query->forReports(),
             'units.pstos' => function ($query) use ($regionId) {
                 $query->where('region_id', $regionId);
             },
@@ -4403,7 +4420,7 @@ public function generateCSIAllUnitMonthly($request)
         $grand_cc3_ans4 = $allCCRatings->where('cc_id', 3)->where('answer', 4)->unique('customer_id')->count();
 
         foreach ($services as $service) {
-            $service_units = Unit::where('services_id', $service->id)->get();
+            $service_units = Unit::forReports()->where('services_id', $service->id)->get();
             
             foreach ($service_units as $unit) {
                 $serviceId = $service->id;
@@ -5035,7 +5052,7 @@ private function getAllUnitsData($request, $region_id, $numeric_month)
         $dimension_count = $dimensions->count();
 
         foreach ($services as $service) {
-            $service_units = Unit::where('services_id', $service->id)->get();
+            $service_units = Unit::forReports()->where('services_id', $service->id)->get();
 
             foreach ($service_units as $unit) {
                 // Get customer IDs for this unit from pre-fetched data
@@ -5649,7 +5666,7 @@ public function calculateCC($cc_query, $total_respondents = null)
             ->get()
             ->unique('customer_id');
 
-        $unitNames = Unit::whereIn('id', $csfRows->pluck('unit_id')->filter())
+        $unitNames = Unit::withTrashed()->whereIn('id', $csfRows->pluck('unit_id')->filter())
             ->pluck('unit_name', 'id');
         $subUnitNames = SubUnit::whereIn('id', $csfRows->pluck('sub_unit_id')->filter())
             ->pluck('sub_unit_name', 'id');
@@ -5665,7 +5682,7 @@ public function calculateCC($cc_query, $total_respondents = null)
         });
 
         return $comment_list
-            ->where('comment', '!=', '')
+            ->filter(fn ($comment) => FeedbackFilter::isMeaningful($comment->comment))
             ->values()
             ->map(function ($comment) use ($customerMetaMap) {
                 $meta = $customerMetaMap[$comment->customer_id] ?? [

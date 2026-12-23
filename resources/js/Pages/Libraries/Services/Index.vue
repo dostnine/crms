@@ -66,6 +66,13 @@ const libraryItems = [
         icon: 'ri-megaphone-line',
         toneClass: 'tone-blue',
     },
+    {
+        title: 'Feedback Review',
+        description: 'Sort comments, suggestions and complaints, and correct wrong ones',
+        href: '/feedback-review',
+        icon: 'ri-chat-check-line',
+        toneClass: 'tone-green',
+    },
 ];
 </script>
 
